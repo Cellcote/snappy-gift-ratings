@@ -1,0 +1,59 @@
+{
+  "manifest_version": 3,
+  "name": "Snappy Gift Ratings",
+  "version": "2.2.0",
+  "description": "Finds Snappy gift options on Amazon (all EU stores), bol.com and Google Shopping ads; shows rating and cheapest price, with sorting and filtering.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "homepage_url": "https://github.com/Cellcote/snappy-gift-ratings",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://www.amazon.nl/*",
+    "https://www.amazon.de/*",
+    "https://www.amazon.com.be/*",
+    "https://www.amazon.fr/*",
+    "https://www.amazon.it/*",
+    "https://www.amazon.es/*",
+    "https://www.google.com/*",
+    "https://www.bol.com/*",
+    "https://media.s-bol.com/*",
+    "https://image.snappy.com/*",
+    "https://m.media-amazon.com/*",
+    "https://images-eu.ssl-images-amazon.com/*",
+    "https://images-na.ssl-images-amazon.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://gift.snappy.com/*"
+      ],
+      "js": [
+        "lib.js",
+        "content.js"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.google.com/*",
+        "https://www.bol.com/*"
+      ],
+      "js": [
+        "helper.js"
+      ],
+      "run_at": "document_start"
+    }
+  ]
+}

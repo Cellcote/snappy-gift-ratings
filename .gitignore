@@ -1,0 +1,6 @@
+dist/
+out/
+signed/
+node_modules/
+*.zip
+*.xpi

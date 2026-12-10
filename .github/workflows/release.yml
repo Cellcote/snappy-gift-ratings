@@ -1,0 +1,81 @@
+name: Release
+
+# Push a tag like v2.2.0 (matching manifest.json's version) to build the Chrome and
+# Firefox packages and publish a GitHub release with them.
+#
+# Firefox signing is optional: add the repo secrets AMO_JWT_ISSUER and AMO_JWT_SECRET
+# (addons.mozilla.org → Developer Hub → Manage API Keys) and the release also gets a
+# Mozilla-signed .xpi that installs permanently in regular Firefox. Without them the
+# release has an unsigned .xpi (temporary install / Developer Edition / Nightly).
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+  AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Version
+        run: |
+          V=$(node -p "require('./manifest.json').version")
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "v$V" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match manifest.json version v$V"
+            exit 1
+          fi
+
+      - name: Unit tests
+        run: node --test "test/*.test.mjs"
+
+      - name: Build
+        run: node scripts/build.mjs
+
+      - name: Lint Firefox build (web-ext)
+        run: npx --yes web-ext@8 lint --source-dir dist/firefox --self-hosted
+
+      - name: Package
+        run: |
+          mkdir -p out
+          (cd dist/chrome && zip -qr "../../out/snappy-gift-ratings-chrome-v$VERSION.zip" .)
+          (cd dist/firefox && zip -qr "../../out/snappy-gift-ratings-firefox-v$VERSION-unsigned.xpi" .)
+
+      - name: Sign Firefox build (AMO, unlisted)
+        if: startsWith(github.ref, 'refs/tags/') && env.AMO_JWT_ISSUER != ''
+        run: |
+          npx --yes web-ext@8 sign --source-dir dist/firefox --channel unlisted \
+            --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET" \
+            --artifacts-dir signed --approval-timeout 900000
+          mv signed/*.xpi "out/snappy-gift-ratings-firefox-v$VERSION.xpi"
+
+      - name: Checksums
+        run: (cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snappy-gift-ratings-v${{ env.VERSION }}
+          path: out/*
+
+      - name: Publish GitHub release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES=".github/release-notes/$GITHUB_REF_NAME.md"
+          if [ -f "$NOTES" ]; then ARGS=(--notes-file "$NOTES"); else ARGS=(--generate-notes); fi
+          gh release create "$GITHUB_REF_NAME" out/* --title "Snappy Gift Ratings $GITHUB_REF_NAME" "${ARGS[@]}"
