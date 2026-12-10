@@ -774,7 +774,12 @@
     }
   }
   async function copyCsv() {
-    const esc = (s) => `"${String(s ?? '').replace(/"/g, '""')}"`;
+    // Titles and URLs come from shop pages: neutralise spreadsheet formulas (=, +, -, @).
+    const esc = (s) => {
+      let v = String(s ?? '');
+      if (typeof s !== 'number' && /^[=+\-@\t\r]/.test(v)) v = "'" + v;
+      return `"${v.replace(/"/g, '""')}"`;
+    };
     const rows = [['Brand', 'Snappy title', 'Rating', 'Reviews', 'Cheapest price', 'Shop', 'Product title', 'URL', 'Sure offers', 'Unsure'].map(esc).join(',')];
     for (const it of items) {
       const s = it.summary?.found ? it.summary : null;
