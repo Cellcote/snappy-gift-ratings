@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Snappy Gift Ratings",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Finds Snappy gift options on Amazon (all EU stores), bol.com and Google Shopping ads; shows rating and cheapest price, with sorting and filtering.",
   "icons": {
     "16": "icons/icon-16.png",
