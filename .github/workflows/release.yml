@@ -58,8 +58,11 @@ jobs:
       - name: Sign Firefox build (AMO, unlisted)
         if: startsWith(github.ref, 'refs/tags/') && env.AMO_JWT_ISSUER != ''
         run: |
+          # AMO keys never contain whitespace; strip any that came in with a pasted secret.
+          ISSUER=$(printf '%s' "$AMO_JWT_ISSUER" | tr -d '[:space:]')
+          SECRET=$(printf '%s' "$AMO_JWT_SECRET" | tr -d '[:space:]')
           npx --yes web-ext@8 sign --source-dir dist/firefox --channel unlisted \
-            --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET" \
+            --api-key "$ISSUER" --api-secret "$SECRET" \
             --artifacts-dir signed --approval-timeout 900000
           mv signed/*.xpi "out/snappy-gift-ratings-firefox-v$VERSION.xpi"
 
