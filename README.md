@@ -55,7 +55,7 @@ Nothing sure → best guess marked "⚠ unsure".
 
 ## Using it
 
-- Panel (bottom right): sort by rating, weighted rating, # reviews or price; filter on
+- Panel (bottom left): sort by rating, weighted rating, # reviews or price; filter on
   min rating and price range; hide items without a sure match; toggle sources; copy CSV.
 - Per card: **✎** shows all offers from all sources (sure ones green, current one
   marked). Click one to pin it, paste an Amazon link, or mark "Not available".
