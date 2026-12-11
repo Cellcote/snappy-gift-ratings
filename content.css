@@ -119,3 +119,29 @@
   border-radius: 999px; cursor: pointer; user-select: none;
 }
 .sgr-captcha .sgr-btn { padding: 1px 6px; }
+
+/* ---- new gifts ---- */
+.product-grid__item[data-sgr-new] {
+  outline: 3px solid #16a34a;
+  outline-offset: 4px;
+  border-radius: 14px;
+}
+.sgr-new {
+  display: inline-block;
+  margin-bottom: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #16a34a;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.sgr-new span {
+  font-weight: 400;
+  opacity: 0.9;
+}
+.sgr-visits {
+  margin-top: -4px;
+}
+

@@ -16,12 +16,16 @@
     minPrice: '',
     maxPrice: '',
     hideUnmatched: false,
+    newMode: 'visit', // off | visit | <days>
+    onlyNew: false,
     autoRun: true,
     collapsed: false,
   };
   const SETTINGS_KEY = 'sgr:settings2';
   const CACHE_PREFIX = 'sgr:v2:'; // sgr:v2:<source>:<itemKey>
   const PIN_PREFIX = 'sgr:pin:';
+  const LIST_PREFIX = 'sgr:list:'; // per gift list: visits + first-seen time of every gift
+  const VISIT_GAP = 30 * 60e3; // reloads closer together than this are the same visit
   const OLD_PREFIXES = ['sgr:c:'];
   const SURE = 0.6;
   const MIN_SCORE = 0.35;
@@ -34,6 +38,8 @@
   const wrapItem = new WeakMap();
   const lanes = new Map(); // source -> {queue, busy, blocked}
   let panel = null;
+  const listId = location.pathname.match(/\/choose\/([^/?#]+)/)?.[1] || location.pathname;
+  let list = null; // {firstVisit, lastVisit, prevVisit, seen: {itemKey: ts}}
 
   // ---------- utils ----------
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -82,6 +88,23 @@
   const cacheKey = (src, it) => `${CACHE_PREFIX}${src}:${it.key}`;
   const isFresh = (c) => c && Date.now() - c.ts < settings.ttlDays * 86400e3;
   const jitter = ([a, b]) => a + Math.random() * (b - a);
+  const fmtDate = (ts) => new Date(ts).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+
+  // ---------- "new" tracking ----------
+  let listTimer = null;
+  const saveList = () => {
+    clearTimeout(listTimer);
+    listTimer = setTimeout(() => store.set(LIST_PREFIX + listId, list), 500);
+  };
+  // Gifts first seen after this moment can be "new"; the ones from the very first
+  // visit to a list are the starting point.
+  function newSince() {
+    if (!list || settings.newMode === 'off') return null;
+    const base = list.firstVisit + VISIT_GAP;
+    const since = settings.newMode === 'visit' ? list.prevVisit : Date.now() - Number(settings.newMode) * 86400e3;
+    return since == null ? null : Math.max(base, since);
+  }
+  const isNew = (it, since = newSince()) => since != null && it.firstSeen > since;
 
   function stars(rating) {
     const pct = Math.max(0, Math.min(100, (rating / 5) * 100));
@@ -321,6 +344,12 @@
   // ---------- popover ----------
   function openFixer(it) {
     closeFixer();
+    // Snappy gives every card z-index:1, so later rows would paint over the popover:
+    // lift this card above its neighbours while the popover is open.
+    if (it.wrap) {
+      it.wrap.style.setProperty('z-index', '100000', 'important');
+      it.wrap.dataset.sgrLifted = '1';
+    }
     const s = it.summary || { offers: [], sure: [] };
     const sureSet = new Set(s.sure || []);
     const offers = [...(s.offers || [])]
@@ -403,6 +432,10 @@
   }
   function closeFixer() {
     document.querySelectorAll('.sgr-pop').forEach((p) => p.remove());
+    document.querySelectorAll('[data-sgr-lifted]').forEach((w) => {
+      w.style.removeProperty('z-index');
+      delete w.dataset.sgrLifted;
+    });
     for (const it of items) if (it.dirty) renderBadge(it);
   }
 
@@ -427,6 +460,9 @@
       h('button', { class: 'sgr-icon', title: 'Refresh all sources', onclick: () => refreshItem(it) }, '↻'),
     );
     const progress = pend ? h('span', { class: 'sgr-muted sgr-small', title: [...it.pending].join(', ') }, `🔎 ${pend}`) : null;
+    const fresh = isNew(it);
+    b.toggleAttribute('data-new', fresh);
+    if (fresh) b.append(h('div', { class: 'sgr-new', title: `First seen ${new Date(it.firstSeen).toLocaleString('en-GB')}` }, '🆕 New', h('span', {}, ` · first seen ${fmtDate(it.firstSeen)}`)));
     if (s?.found) {
       const po = s.priceOffer;
       b.append(
@@ -489,6 +525,8 @@
         if (it) it.wrap = wrap;
         else {
           it = { key, brand, title, img, idx: items.length, wrap, src: {}, pin: null, pending: new Set(), errors: {}, summary: null };
+          it.firstSeen = list.seen[key] ??= Date.now();
+          saveList();
           items.push(it);
           it.badge = h('div', { class: 'sgr-badge', onclick: (e) => e.stopPropagation() });
           renderBadge(it);
@@ -516,8 +554,8 @@
 
   function valuesOf(it) {
     const s = it.summary;
-    if (!s?.found) return { rating: null, count: null, price: null };
-    return { rating: s.rating ?? null, count: s.count ?? null, price: s.price ?? null };
+    if (!s?.found) return { rating: null, count: null, price: null, firstSeen: it.firstSeen };
+    return { rating: s.rating ?? null, count: s.count ?? null, price: s.price ?? null, firstSeen: it.firstSeen };
   }
 
   function apply() {
@@ -525,8 +563,11 @@
     const minP = parseFloat(String(s.minPrice).replace(',', '.'));
     const maxP = parseFloat(String(s.maxPrice).replace(',', '.'));
     let shown = 0;
+    const since = newSince();
     for (const it of items) {
       if (!it.wrap?.isConnected) continue;
+      const fresh = isNew(it, since);
+      it.wrap.toggleAttribute('data-sgr-new', fresh);
       const v = valuesOf(it);
       const final = it.pending.size === 0;
       let hide = false;
@@ -535,6 +576,7 @@
       if (Number.isFinite(minP) && v.price != null && v.price < minP) hide = true;
       if (Number.isFinite(maxP) && v.price != null && v.price > maxP) hide = true;
       if (s.hideUnmatched && final && (!it.summary?.found || it.summary.unsure)) hide = true;
+      if (s.onlyNew && since != null && !fresh) hide = true;
       if (hide) it.wrap.setAttribute('data-sgr-hidden', '1');
       else {
         it.wrap.removeAttribute('data-sgr-hidden');
@@ -547,6 +589,7 @@
       'count-desc': (v) => (v.count == null ? null : -v.count),
       'price-asc': (v) => v.price,
       'price-desc': (v) => (v.price == null ? null : -v.price),
+      'new-first': (v) => -(v.firstSeen || 0),
     }[s.sort];
     const sorted = items.filter((it) => it.wrap?.isConnected);
     if (key) {
@@ -596,6 +639,7 @@
             ['count-desc', 'Most reviews'],
             ['price-asc', 'Price (low → high)'],
             ['price-desc', 'Price (high → low)'],
+            ['new-first', 'Newest first'],
           ]),
         ),
         h('label', {}, 'Min rating', sel('minRating', [['0', 'Any'], ['3.5', '3.5+'], ['4', '4.0+'], ['4.3', '4.3+'], ['4.5', '4.5+'], ['4.7', '4.7+']])),
@@ -617,6 +661,25 @@
           h('input', { type: 'checkbox', 'data-k': 'hideUnmatched', onchange: (e) => setSetting('hideUnmatched', e.target.checked) }),
           'Hide items without a sure match',
         ),
+        h(
+          'label',
+          { title: 'Gifts you saw on your first visit to this list are never "new"' },
+          'Highlight new',
+          sel('newMode', [
+            ['off', 'Off'],
+            ['visit', 'Since my last visit'],
+            ['1', 'Last 24 hours'],
+            ['7', 'Last 7 days'],
+            ['30', 'Last 30 days'],
+          ]),
+        ),
+        h(
+          'label',
+          { class: 'sgr-check' },
+          h('input', { type: 'checkbox', 'data-k': 'onlyNew', onchange: (e) => setSetting('onlyNew', e.target.checked) }),
+          'Only show new gifts',
+        ),
+        h('div', { class: 'sgr-small sgr-muted sgr-visits' }),
         h(
           'div',
           { class: 'sgr-sources' },
@@ -687,8 +750,15 @@
     const visible = shown ?? items.filter((i) => i.wrap?.isConnected && !i.wrap.hasAttribute('data-sgr-hidden')).length;
     let todo = 0;
     for (const ln of lanes.values()) todo += ln.queue.length + (ln.busy ? 1 : 0);
+    const since = newSince();
+    const nNew = items.filter((i) => isNew(i, since)).length;
+    const visits = panel.querySelector('.sgr-visits');
+    if (visits && list) {
+      visits.textContent =
+        `Tracking this list since ${fmtDate(list.firstVisit)}` + (list.prevVisit ? ` · last visit ${new Date(list.prevVisit).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}` : '');
+    }
     panel.querySelector('.sgr-progress').textContent =
-      `${sure}/${total} sure` + (todo ? ` · ${todo} searches left${paused ? ' (paused)' : ''}` : '') + ` · ${visible} shown`;
+      `${sure}/${total} sure` + (nNew ? ` · 🆕 ${nNew} new` : '') + (todo ? ` · ${todo} searches left${paused ? ' (paused)' : ''}` : '') + ` · ${visible} shown`;
     panel.querySelector('[data-act="pause"]').textContent = paused ? 'Resume' : 'Pause';
     const cap = panel.querySelector('.sgr-captcha');
     cap.replaceChildren();
@@ -724,6 +794,7 @@
     settings[k] = v;
     await saveSettings();
     if (k === 'google' || k === 'bol') onSourcesChanged();
+    if (k === 'newMode') items.forEach(renderBadge);
     if (k === 'autoRun' && v) lookupMissing();
     scheduleApply();
   }
@@ -780,11 +851,11 @@
       if (typeof s !== 'number' && /^[=+\-@\t\r]/.test(v)) v = "'" + v;
       return `"${v.replace(/"/g, '""')}"`;
     };
-    const rows = [['Brand', 'Snappy title', 'Rating', 'Reviews', 'Cheapest price', 'Shop', 'Product title', 'URL', 'Sure offers', 'Unsure'].map(esc).join(',')];
+    const rows = [['Brand', 'Snappy title', 'Rating', 'Reviews', 'Cheapest price', 'Shop', 'Product title', 'URL', 'Sure offers', 'Unsure', 'First seen', 'New'].map(esc).join(',')];
     for (const it of items) {
       const s = it.summary?.found ? it.summary : null;
       const po = s?.priceOffer;
-      rows.push([it.brand, it.title, s?.rating, s?.count, s?.price, po?.shop, po?.title, po?.url, s?.sure?.length, s?.unsure ? 'yes' : ''].map(esc).join(','));
+      rows.push([it.brand, it.title, s?.rating, s?.count, s?.price, po?.shop, po?.title, po?.url, s?.sure?.length, s?.unsure ? 'yes' : '', it.firstSeen ? new Date(it.firstSeen).toISOString().slice(0, 10) : '', isNew(it) ? 'yes' : ''].map(esc).join(','));
     }
     await navigator.clipboard.writeText(rows.join('\n'));
     const btn = [...panel.querySelectorAll('button')].find((x) => x.textContent === 'Copy CSV');
@@ -802,6 +873,18 @@
     const all = await chrome.storage.local.get(null);
     const old = Object.keys(all).filter((k) => OLD_PREFIXES.some((p) => k.startsWith(p)));
     if (old.length) await chrome.storage.local.remove(old);
+    // Visits to this gift list: a gap of VISIT_GAP+ starts a new visit.
+    const now = Date.now();
+    list = (await store.get(LIST_PREFIX + listId)) || { firstVisit: now, lastVisit: now, prevVisit: null, seen: {} };
+    list.seen ||= {};
+    if (now - list.lastVisit > VISIT_GAP) list.prevVisit = list.lastVisit;
+    list.lastVisit = now;
+    await store.set(LIST_PREFIX + listId, list);
+    // Keep lastVisit current while the page stays open.
+    setInterval(() => {
+      list.lastVisit = Date.now();
+      saveList();
+    }, 5 * 60e3);
     ready = true;
     scan();
   })();
