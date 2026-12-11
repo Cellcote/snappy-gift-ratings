@@ -80,7 +80,7 @@
 
 /* floating panel */
 #sgr-panel {
-  position: fixed; right: 16px; bottom: 16px; z-index: 99999; width: 300px;
+  position: fixed; left: 16px; bottom: 16px; z-index: 99999; width: 300px;
   background: #fff; border: 1px solid #ddd; border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.18);
   font: 12px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: #222;
 }
