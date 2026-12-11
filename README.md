@@ -60,6 +60,11 @@ Nothing sure → best guess marked "⚠ unsure".
 - Per card: **✎** shows all offers from all sources (sure ones green, current one
   marked). Click one to pin it, paste an Amazon link, or mark "Not available".
   **↻** refreshes that gift.
+- **New gifts**: the extension remembers when it first saw each gift on a list.
+  "Highlight new" (since your last visit, or the last 24 h / 7 / 30 days) outlines
+  new gifts in green with a "🆕 New · first seen …" tag; "Only show new gifts" and
+  the "Newest first" sort narrow it down. Gifts from your first visit to a list are
+  the baseline, so nothing is "new" on day one. A visit starts after 30 minutes away.
 - If a source shows a captcha, only that source pauses. Click **Show … tab** (or the
   store link), solve it, and press **Resume**.
 
